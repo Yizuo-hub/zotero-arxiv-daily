@@ -94,8 +94,7 @@ class Executor:
         corpus = self.fetch_zotero_corpus()
         corpus = self.filter_corpus(corpus)
         if len(corpus) == 0:
-            logger.error(f"No zotero papers found. Please check your zotero settings:\n{self.config.zotero}")
-            return
+            raise RuntimeError("No Zotero papers with abstracts matched the configured library filters")
         all_papers = []
         for source, retriever in self.retrievers.items():
             logger.info(f"Retrieving {source} papers...")
@@ -123,3 +122,11 @@ class Executor:
         email_content = render_email(reranked_papers)
         send_email(self.config, email_content)
         logger.info("Email sent successfully")
+        failed_summaries = sum(p.tldr_failed for p in reranked_papers)
+        logger.info(f"Summary generation: {len(reranked_papers) - failed_summaries}/{len(reranked_papers)} successful")
+        if failed_summaries:
+            raise RuntimeError(
+                f"Email was sent with abstract fallback for {failed_summaries} papers; "
+                "LLM summary generation failed. Check the configured model and API. "
+                "Rerunning this workflow will send another email."
+            )

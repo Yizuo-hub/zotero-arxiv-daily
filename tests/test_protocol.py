@@ -27,13 +27,15 @@ def test_tldr_returns_response(llm_params, api_mode):
     result = paper.generate_tldr(client, llm_params)
     assert result == "Hello! How can I assist you today?"
     assert paper.tldr == result
+    assert not paper.tldr_failed
 
 
 def test_tldr_without_abstract_or_fulltext(llm_params):
     client = make_stub_openai_client()
     paper = make_sample_paper(abstract="", full_text=None)
     result = paper.generate_tldr(client, llm_params)
-    assert "Failed to generate TLDR" in result
+    assert result == ""
+    assert paper.tldr_failed
 
 
 def test_tldr_falls_back_to_abstract_on_error(llm_params):
@@ -49,6 +51,7 @@ def test_tldr_falls_back_to_abstract_on_error(llm_params):
     )
     result = paper.generate_tldr(broken_client, llm_params)
     assert result == paper.abstract
+    assert paper.tldr_failed
 
 
 def test_tldr_truncates_long_prompt(llm_params):
@@ -154,3 +157,10 @@ def test_affiliations_error_returns_none(llm_params):
     result = paper.generate_affiliations(broken_client, llm_params)
     assert result is None
     assert paper.affiliations is None
+
+
+def test_empty_llm_response_is_reported_as_failure(llm_params, monkeypatch):
+    paper = make_sample_paper()
+    monkeypatch.setattr(paper, "_generate_tldr_with_llm", lambda *args: "  ")
+    assert paper.generate_tldr(None, llm_params) == paper.abstract
+    assert paper.tldr_failed

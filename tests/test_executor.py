@@ -148,7 +148,8 @@ def test_fetch_zotero_corpus_paper_with_zero_collections(config, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_run_end_to_end(config, monkeypatch):
+@pytest.mark.parametrize("summary_failure", [False, True])
+def test_run_end_to_end(config, monkeypatch, summary_failure):
     """Full pipeline: Zotero fetch -> filter -> retrieve -> rerank -> TLDR -> email."""
     import smtplib
 
@@ -205,9 +206,17 @@ def test_run_end_to_end(config, monkeypatch):
     # 5. Stub sleep (reranker/retriever)
     monkeypatch.setattr("zotero_arxiv_daily.retriever.base.sleep", lambda _: None)
 
-    # 6. Run
+    # 6. A broken LLM must still deliver fallback papers, but fail the run.
+    if summary_failure:
+        def fail_summary(*args):
+            raise RuntimeError("Model does not exist")
+        monkeypatch.setattr("zotero_arxiv_daily.protocol.Paper._generate_tldr_with_llm", fail_summary)
     executor = Executor(config)
-    executor.run()
+    if summary_failure:
+        with pytest.raises(RuntimeError, match="Email was sent with abstract fallback"):
+            executor.run()
+    else:
+        executor.run()
 
     # Assertions
     assert len(sent) == 1, "Email should have been sent"

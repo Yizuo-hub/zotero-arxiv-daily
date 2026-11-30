@@ -48,6 +48,7 @@ class Paper:
     tldr: Optional[str] = None
     affiliations: Optional[list[str]] = None
     score: Optional[float] = None
+    tldr_failed: bool = False
 
     def _generate_tldr_with_llm(self, openai_client:OpenAI,llm_params:dict) -> str:
         lang = llm_params.get('language', 'English')
@@ -87,9 +88,13 @@ class Paper:
     def generate_tldr(self, openai_client:OpenAI,llm_params:dict) -> str:
         try:
             tldr = self._generate_tldr_with_llm(openai_client,llm_params)
+            if not tldr or not tldr.strip() or tldr.startswith("Failed to generate TLDR"):
+                raise ValueError("LLM returned no usable summary")
+            self.tldr_failed = False
             self.tldr = tldr
             return tldr
         except Exception as e:
+            self.tldr_failed = True
             logger.warning(f"Failed to generate tldr of {self.url}: {e}")
             tldr = self.abstract
             self.tldr = tldr
