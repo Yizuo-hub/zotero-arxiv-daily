@@ -6,6 +6,10 @@ on:
         description: 'List available LLM models without sending email'
         type: boolean
         default: false
+      verify_delivery:
+        description: 'Verify LLM and send one labeled service test email'
+        type: boolean
+        default: false
   schedule:
     # GitHub cron uses UTC. 01:30 UTC is 09:30 in Asia/Shanghai.
     - cron: '30 1 * * MON-FRI'
@@ -52,6 +56,11 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE }}
           CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
+          VERIFY_DELIVERY: ${{ inputs.verify_delivery }}
         run: |
           printf "%b\n" "$CUSTOM_CONFIG" > config/custom.yaml
-          uv run src/zotero_arxiv_daily/main.py
+          if [ "$VERIFY_DELIVERY" = "true" ]; then
+            uv run python scripts/check_delivery.py
+          else
+            uv run src/zotero_arxiv_daily/main.py
+          fi
