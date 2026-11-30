@@ -1,13 +1,19 @@
 name: Send emails daily
 on:
   workflow_dispatch:
+    inputs:
+      diagnose:
+        description: 'List available LLM models without sending email'
+        type: boolean
+        default: false
   schedule:
     # GitHub cron uses UTC. 01:30 UTC is 09:30 in Asia/Shanghai.
-    - cron: '30 1 * * 1-5'
+    - cron: '30 1 * * MON-FRI'
 
 jobs:
   calculate-and-send:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -18,7 +24,25 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@v7
 
+      - name: Diagnose LLM models
+        if: inputs.diagnose == true
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE }}
+        run: |
+          python - <<'PYTHON'
+          import json, os, urllib.request
+          url = os.environ['OPENAI_API_BASE'].rstrip('/') + '/models'
+          request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              data = json.load(response)
+          print('Available model IDs:')
+          for model in data['data']:
+              print(model['id'])
+          PYTHON
+
       - name: Run script
+        if: inputs.diagnose != true
         env:
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
@@ -30,6 +54,4 @@ jobs:
           CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
         run: |
           printf "%b\n" "$CUSTOM_CONFIG" > config/custom.yaml
-          echo "Use custom config: "
-          cat config/custom.yaml
           uv run src/zotero_arxiv_daily/main.py
