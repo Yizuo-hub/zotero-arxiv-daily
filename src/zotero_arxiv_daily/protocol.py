@@ -6,12 +6,42 @@ import tiktoken
 from openai import OpenAI
 from loguru import logger
 import json
+import time
+from collections import deque
 RawPaperItem = TypeVar('RawPaperItem')
+
+
+# Single-process rolling budget; reserves output tokens as well as prompt tokens.
+_llm_requests = deque()
+
+
+def _throttle_llm(llm_params, messages):
+    budget = int(llm_params.get("tokens_per_minute", 0))
+    if budget <= 0:
+        return
+    kwargs = llm_params.get("generation_kwargs", {})
+    enc = tiktoken.get_encoding("o200k_base")
+    tokens = sum(len(enc.encode(m.get("content", ""))) + 16 for m in messages)
+    tokens += int(kwargs.get("max_completion_tokens", kwargs.get("max_tokens", 1024))) + 128
+    if tokens > budget:
+        raise ValueError("LLM request exceeds configured tokens_per_minute budget")
+    while True:
+        now = time.monotonic()
+        while _llm_requests and now - _llm_requests[0][0] >= 61:
+            _llm_requests.popleft()
+        if sum(n for _, n in _llm_requests) + tokens <= budget:
+            _llm_requests.append((now, tokens))
+            return
+        delay = max(0.01, 61 - (now - _llm_requests[0][0]))
+        logger.info(f"Waiting {delay:.1f}s for LLM token budget")
+        time.sleep(delay)
 
 
 def _request_llm(openai_client: OpenAI, llm_params: dict, messages: list[dict]) -> str:
     api_mode = llm_params.get("api_mode", "chat_completion")
     generation_kwargs = dict(llm_params.get("generation_kwargs", {}))
+
+    _throttle_llm(llm_params, messages)
 
     if api_mode == "chat_completion":
         response = openai_client.chat.completions.create(

@@ -164,3 +164,26 @@ def test_empty_llm_response_is_reported_as_failure(llm_params, monkeypatch):
     monkeypatch.setattr(paper, "_generate_tldr_with_llm", lambda *args: "  ")
     assert paper.generate_tldr(None, llm_params) == paper.abstract
     assert paper.tldr_failed
+
+
+def test_llm_budget_waits_for_window(monkeypatch):
+    from zotero_arxiv_daily import protocol
+    protocol._llm_requests.clear()
+    clock = [0.0]
+    sleeps = []
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: clock[0])
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+    monkeypatch.setattr(protocol.time, "sleep", sleep)
+    params = {"tokens_per_minute": 1600, "generation_kwargs": {"max_tokens": 1024}}
+    for _ in range(2):
+        protocol._throttle_llm(params, [{"content": "test"}])
+    assert sleeps == [61.0]
+    protocol._llm_requests.clear()
+
+
+def test_llm_budget_rejects_oversize_request():
+    from zotero_arxiv_daily import protocol
+    with pytest.raises(ValueError, match="exceeds"):
+        protocol._throttle_llm({"tokens_per_minute": 100}, [{"content": "test"}])
