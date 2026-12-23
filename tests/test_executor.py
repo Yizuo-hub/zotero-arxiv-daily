@@ -149,7 +149,7 @@ def test_fetch_zotero_corpus_paper_with_zero_collections(config, monkeypatch):
 
 
 @pytest.mark.parametrize("summary_failure", [False, True])
-def test_run_end_to_end(config, monkeypatch, summary_failure):
+def test_run_end_to_end(config, monkeypatch, tmp_path, summary_failure):
     """Full pipeline: Zotero fetch -> filter -> retrieve -> rerank -> TLDR -> email."""
     import smtplib
 
@@ -212,6 +212,20 @@ def test_run_end_to_end(config, monkeypatch, summary_failure):
             raise RuntimeError("Model does not exist")
         monkeypatch.setattr("zotero_arxiv_daily.protocol.Paper._generate_tldr_with_llm", fail_summary)
     executor = Executor(config)
+    receipt = tmp_path / "sent.txt"
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("ARXIV_RECEIPT", str(receipt))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("ARXIV_LAST_SENT", "2026-12-10")
+    executor.retrievers["arxiv"].release_date = datetime(2026, 12, 22).date()
+    with monkeypatch.context() as failed_smtp:
+        def reject(*args, **kwargs):
+            raise RuntimeError("SMTP rejected")
+        failed_smtp.setattr("zotero_arxiv_daily.executor.send_email", reject)
+        with pytest.raises(RuntimeError, match="SMTP rejected"):
+            executor.run()
+        assert not receipt.exists() and not output.exists()
+    enriched.clear()
     if summary_failure:
         with pytest.raises(RuntimeError, match="Email was sent with abstract fallback"):
             executor.run()
@@ -219,6 +233,12 @@ def test_run_end_to_end(config, monkeypatch, summary_failure):
         executor.run()
 
     # Assertions
+    assert receipt.read_text().strip() == "2026-12-22"
+    assert output.read_text() == "delivered=2026-12-22\n"
+    monkeypatch.setenv("ARXIV_LAST_SENT", "2026-12-22")
+    executor.run()
+    executor.retrievers["arxiv"].release_date = datetime(2026, 12, 21).date()
+    executor.run()
     assert len(sent) == 1, "Email should have been sent"
     assert enriched == [paper.title for paper in retrieved]
     _, _, email_body = sent[0]

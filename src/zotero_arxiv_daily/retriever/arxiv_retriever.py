@@ -220,12 +220,17 @@ def _entry_to_arxiv_result(entry: Any) -> ArxivResult:
 
 @register_retriever("arxiv")
 class ArxivRetriever(BaseRetriever):
+    # All metadata is already in the feed. Only enrichment downloads files.
+    conversion_delay = 0
+
     def __init__(self, config):
         super().__init__(config)
+        self.release_date = None
         if self.config.source.arxiv.category is None:
             raise ValueError("category must be specified for arxiv.")
 
     def _retrieve_raw_papers(self) -> list[ArxivResult]:
+        self.release_date = None
         query = '+'.join(self.config.source.arxiv.category)
         include_cross_list = self.config.source.arxiv.get("include_cross_list", False)
         rss_url = f"https://rss.arxiv.org/atom/{query}"
@@ -286,6 +291,7 @@ class ArxivRetriever(BaseRetriever):
             return []
 
         latest_release_date = max(published.date() for _, published in dated_entries)
+        self.release_date = latest_release_date
         target_entries = [
             entry
             for entry, published in dated_entries

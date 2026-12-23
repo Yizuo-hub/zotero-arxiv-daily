@@ -272,7 +272,9 @@ def test_retrieve_raw_papers_keeps_latest_release_fresh_submissions(config, monk
     )
     monkeypatch.setattr(arxiv_retriever.feedparser, "parse", lambda _: feed)
 
-    raw = ArxivRetriever(config)._retrieve_raw_papers()
+    retriever = ArxivRetriever(config)
+    raw = retriever._retrieve_raw_papers()
+    assert retriever.release_date.isoformat() == "2026-10-16"
 
     assert [paper.get_short_id() for paper in raw] == ["2610.10001"]
 

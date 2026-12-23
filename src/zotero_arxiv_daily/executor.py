@@ -5,7 +5,9 @@ from .utils import glob_match
 from .retriever import get_retriever_cls
 from .protocol import CorpusPaper
 import random
-from datetime import datetime
+from datetime import date, datetime
+import os
+from pathlib import Path
 from .reranker import get_reranker_cls
 from .construct_email import render_email
 from .utils import send_email
@@ -105,6 +107,13 @@ class Executor:
             logger.info(f"Retrieved {len(papers)} {source} papers")
             all_papers.extend(papers)
         logger.info(f"Total {len(all_papers)} papers retrieved from all sources")
+        release = None
+        if all_papers and set(self.retrievers) == {"arxiv"}:
+            release = self.retrievers["arxiv"].release_date
+            last_sent = os.getenv("ARXIV_LAST_SENT")
+            if release and last_sent and release <= date.fromisoformat(last_sent):
+                logger.info(f"Skipping release {release}, already delivered through {last_sent}")
+                return
         reranked_papers = []
         if len(all_papers) > 0:
             logger.info("Reranking papers...")
@@ -120,13 +129,18 @@ class Executor:
             return
         logger.info("Sending email...")
         email_content = render_email(reranked_papers)
-        send_email(self.config, email_content)
+        subject = f"Daily arXiv {release:%Y/%m/%d}" if release else None
+        send_email(self.config, email_content, subject=subject)
         logger.info("Email sent successfully")
+        if release and os.getenv("ARXIV_RECEIPT"):
+            Path(os.environ["ARXIV_RECEIPT"]).write_text(f"{release}\n")
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print(f"delivered={release}", file=output)
         failed_summaries = sum(p.tldr_failed for p in reranked_papers)
         logger.info(f"Summary generation: {len(reranked_papers) - failed_summaries}/{len(reranked_papers)} successful")
         if failed_summaries:
             raise RuntimeError(
                 f"Email was sent with abstract fallback for {failed_summaries} papers; "
                 "LLM summary generation failed. Check the configured model and API. "
-                "Rerunning this workflow will send another email."
+                "The email has already been submitted to SMTP."
             )
