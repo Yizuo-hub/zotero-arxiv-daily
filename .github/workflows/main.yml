@@ -11,10 +11,13 @@ on:
         type: boolean
         default: false
   schedule:
-    # Shanghai weekdays: 09:30, then retry after the RSS refresh and in the evening.
-    - cron: '30 1 * * 1-5'
-    - cron: '17 5 * * 1-5'
-    - cron: '43 10 * * 1-5'
+    # Weekday delivery, then retry after the RSS refresh and in the evening.
+    - cron: '30 9 * * 1-5'
+      timezone: 'Asia/Shanghai'
+    - cron: '17 13 * * 1-5'
+      timezone: 'Asia/Shanghai'
+    - cron: '43 18 * * 1-5'
+      timezone: 'Asia/Shanghai'
 
 permissions:
   actions: read
